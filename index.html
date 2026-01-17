@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>HTML 테트리스 (스마트폰용)</title>
+<style>
+  :root{
+    --bg:#111;
+    --panel:#121212;
+    --btn-bg:#222;
+    --btn-active:#3a86ff;
+    --accent:#555;
+    --fg:#fff;
+  }
+
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:Arial,Helvetica,sans-serif}
+  .wrap{
+    min-height:100vh;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:12px;
+    box-sizing:border-box;
+  }
+
+  /* container holds game + side panel or controls */
+  .container{
+    display:flex;
+    gap:16px;
+    align-items:flex-start;
+    width:100%;
+    max-width:980px;
+  }
+
+  /* game canvas - make responsive on small screens */
+  .game-wrap{
+    flex:1 1 auto;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+  }
+  canvas#game{
+    background:#000;
+    border:3px solid var(--accent);
+    touch-action:none; /* prevent browser gestures while touching canvas */
+    width:100%;
+    height:auto;
+    max-width:360px; /* reasonable max for mobile */
+    display:block;
+  }
+
+  /* right panel: next, hold, score and controls (on larger screens controls shown below too) */
+  .panel{
+    width:140px;
+    min-width:120px;
+    box-sizing:border-box;
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    align-items:center;
+  }
+
+  .panel h3{margin:4px 0 6px;font-size:14px}
+  .panel canvas{background:#000;border:3px solid var(--accent);display:block}
+
+  #score{margin-top:8px;font-weight:600}
+
+  /* On-screen controls for touch */
+  .controls{
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    justify-content:center;
+    width:100%;
+    margin-top:6px;
+  }
+
+  .btn{
+    background:var(--btn-bg);
+    color:var(--fg);
+    border:0;
+    border-radius:12px;
+    padding:10px 12px;
+    min-width:56px;
+    min-height:56px;
+    font-size:16px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    box-shadow:0 2px 0 rgba(0,0,0,0.4);
+    user-select:none;
+    -webkit-user-select:none;
+    touch-action:none;
+  }
+
+  .btn:active, .btn.active{background:var(--btn-active); color:#fff; transform:translateY(1px)}
+  .btn.small{min-width:44px;min-height:44px;padding:8px;font-size:14px;border-radius:10px;}
+
+  /* layout for mobile: place controls below the game for easier reach */
+  @media (max-width:640px){
+    .container{flex-direction:column;align-items:center;}
+    .panel{width:100%;max-width:420px;flex-direction:column;align-items:center;}
+    .controls{order:99;margin-top:12px;}
+    .panel{gap:6px}
+  }
+
+  /* give visual focus outline for accessibility (keyboard) */
+  .btn:focus{outline:2px solid rgba(255,255,255,0.12);outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="container">
+    <div class="game-wrap">
+      <!-- Keep logical pixel size same as original (240x400) but responsive CSS will scale it -->
+      <canvas id="game" width="240" height="400" aria-label="테트리스 게임 화면"></canvas>
+    </div>
+
+    <div class="panel" aria-hidden="false">
+      <h3>다음</h3>
+      <canvas id="next" width="80" height="80"></canvas>
+
+      <h3>HOLD (C)</h3>
+      <canvas id="hold" width="80" height="80"></canvas>
+
+      <p id="score">점수: 0</p>
+
+      <!-- On-screen controls -->
+      <div class="controls" role="group" aria-label="테트리스 조작 버튼">
+        <button class="btn small" id="btn-left" aria-label="왼쪽">◀</button>
+        <button class="btn small" id="btn-right" aria-label="오른쪽">▶</button>
+        <button class="btn" id="btn-rotate" aria-label="회전">⤴︎</button>
+        <button class="btn" id="btn-drop" aria-label="하드 드롭">⤓</button>
+        <button class="btn" id="btn-hold" aria-label="홀드">HOLD</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ===== 기본 설정 (기존 코드 기반, 모바일 터치 조작 추가) ===== */
+const game = document.getElementById('game');
+const ctx = game.getContext('2d');
+ctx.scale(20,20);
+
+const nextCtx = document.getElementById('next').getContext('2d');
+nextCtx.scale(20,20);
+
+const holdCtx = document.getElementById('hold').getContext('2d');
+holdCtx.scale(20,20);
+
+const scoreEl = document.getElementById('score'); // 명시적으로 가져옴
+
+const COLS=12, ROWS=20;
+
+/* ===== 색상 (얇은 스타일) ===== */
+const COLORS={
+  1:{f:'#ff4444',s:'#ffbbbb'}, // 빨강
+  2:{f:'#ffdd44',s:'#fff5aa'}  // 노랑
+};
+
+/* ===== 테트리스 도형 ===== */
+const SHAPES=[
+ [[1,1,1,1]],
+ [[2,0,0],[2,2,2]],
+ [[0,0,1],[1,1,1]],
+ [[2,2],[2,2]],
+ [[0,1,1],[1,1,0]],
+ [[0,2,0],[2,2,2]],
+ [[1,1,0],[0,1,1]]
+];
+
+const arena=Array.from({length:ROWS},()=>Array(COLS).fill(0));
+
+const player={
+ pos:{x:0,y:0},
+ matrix:null,
+ score:0,
+ hold:null,
+ canHold:true
+};
+
+let next=randomPiece();
+
+/* ===== 유틸 ===== */
+function randomPiece(){
+ return SHAPES[Math.floor(Math.random()*SHAPES.length)]
+   .map(r=>r.slice());
+}
+
+/* ===== 얇은 블록 렌더링 ===== */
+function drawMatrix(matrix,offset,context){
+ const gap=0.08;
+ const size=1-gap*2;
+
+ matrix.forEach((row,y)=>{
+  row.forEach((value,x)=>{
+   if(value){
+    context.fillStyle=COLORS[value].f;
+    context.strokeStyle=COLORS[value].s;
+    context.lineWidth=0.05;
+
+    context.fillRect(
+      x+offset.x+gap,
+      y+offset.y+gap,
+      size,size
+    );
+    context.strokeRect(
+      x+offset.x+gap,
+      y+offset.y+gap,
+      size,size
+    );
+   }
+  });
+ });
+}
+
+function collide(){
+ for(let y=0;y<player.matrix.length;y++){
+  for(let x=0;x<player.matrix[y].length;x++){
+   if(player.matrix[y][x]){
+    const ay=y+player.pos.y;
+    const ax=x+player.pos.x;
+    if(ay<0||ay>=ROWS||ax<0||ax<COLS||arena[ay][ax]){
+      return true;
+    }
+   }
+  }
+ }
+ return false;
+}
+
+function merge(){
+ player.matrix.forEach((row,y)=>{
+  row.forEach((v,x)=>{
+   if(v) arena[y+player.pos.y][x+player.pos.x]=v;
+  });
+ });
+}
+
+function rotate(m){
+ return m[0].map((_,i)=>m.map(r=>r[i]).reverse());
+}
+
+function playerRotate(){
+ const prevX=player.pos.x;
+ player.matrix=rotate(player.matrix);
+ let offset=1;
+ while(collide()){
+  player.pos.x+=offset;
+  offset=-(offset+(offset>0?1:-1));
+  if(offset>player.matrix[0].length){
+    player.matrix=rotate(rotate(rotate(player.matrix)));
+    player.pos.x=prevX;
+    return;
+  }
+ }
+}
+
+function sweep(){
+ let lines=0;
+ outer:for(let y=ROWS-1;y>=0;y--){
+  for(let x=0;x<COLS;x++){
+   if(arena[y][x]===0) continue outer;
+  }
+  arena.splice(y,1);
+  arena.unshift(Array(COLS).fill(0));
+  lines++; y++;
+ }
+ if(lines){
+  game.classList.add('shake');
+  setTimeout(()=>game.classList.remove('shake'),200);
+  player.score+=lines*100;
+  scoreEl.innerText=`점수: ${player.score}`;
+ }
+}
+
+function reset(){
+ player.matrix=next;
+ next=randomPiece();
+ player.pos.y=0;
+ player.pos.x=(COLS/2|0)-(player.matrix[0].length/2|0);
+ player.canHold=true;
+ drawNext();
+ drawHold();
+ if(collide()){
+  arena.forEach(r=>r.fill(0));
+  player.score=0;
+  scoreEl.innerText=`점수: ${player.score}`;
+ }
+}
+
+function drawNext(){
+ nextCtx.clearRect(0,0,4,4);
+ drawMatrix(next,{x:1,y:1},nextCtx);
+}
+
+function drawHold(){
+ holdCtx.clearRect(0,0,4,4);
+ if(player.hold) drawMatrix(player.hold,{x:1,y:1},holdCtx);
+}
+
+function hold(){
+ if(!player.canHold) return;
+ player.canHold=false;
+
+ if(!player.hold){
+  player.hold=player.matrix;
+  reset();
+ }else{
+  [player.matrix,player.hold]=[player.hold,player.matrix];
+  player.pos.y=0;
+  player.pos.x=(COLS/2|0)-(player.matrix[0].length/2|0);
+ }
+ drawHold();
+}
+
+function drop(){
+ player.pos.y++;
+ if(collide()){
+  player.pos.y--;
+  merge();
+  sweep();
+  reset();
+ }
+}
+
+/* Hard drop (space) - 즉시 바닥까지 내리기 */
+function hardDrop(){
+ while(!collide()) player.pos.y++;
+ player.pos.y--;
+ drop();
+}
+
+let last=0,acc=0,interval=500;
+function update(t=0){
+ acc+=t-last; last=t;
+ if(acc>interval){drop();acc=0;}
+ ctx.clearRect(0,0,game.width,game.height);
+ drawMatrix(arena,{x:0,y:0},ctx);
+ drawMatrix(player.matrix,player.pos,ctx);
+ requestAnimationFrame(update);
+}
+
+/* ===== 키보드 입력 (기존) ===== */
+document.addEventListener('keydown',e=>{
+ if(e.key==='ArrowLeft'){player.pos.x--; if(collide()) player.pos.x++;}
+ if(e.key==='ArrowRight'){player.pos.x++; if(collide()) player.pos.x--;}
+ if(e.key==='ArrowDown') drop();
+ if(e.key==='ArrowUp') playerRotate();
+ if(e.code==='Space'){hardDrop();}
+ if(e.key==='c'||e.key==='C') hold();
+});
+
+/* ===== 모바일/터치/마우스 조작 버튼 바인딩 ===== */
+/* 버튼 요소 */
+const btnLeft = document.getElementById('btn-left');
+const btnRight = document.getElementById('btn-right');
+const btnRotate = document.getElementById('btn-rotate');
+const btnDrop = document.getElementById('btn-drop');
+const btnHold = document.getElementById('btn-hold');
+
+/* helper: set active class for visual feedback */
+function setActive(el, on){
+  if(on) el.classList.add('active'); else el.classList.remove('active');
+}
+
+/* continuous move handler for left/right while pressed */
+function makeHoldMover(moveFn){
+  let timer = null;
+  const initialDelay = 120; // ms before repeating
+  const repeatInterval = 60; // ms between repeats after initial
+  function start(){
+    // immediate move
+    moveFn();
+    setActive(this, true);
+    // start repeating after short delay
+    timer = setTimeout(function repeat(){
+      moveFn();
+      timer = setTimeout(repeat, repeatInterval);
+    }, initialDelay);
+  }
+  function stop(){
+    if(timer) { clearTimeout(timer); timer=null; }
+    setActive(this, false);
+  }
+  return {start, stop};
+}
+
+/* move functions that also check collision */
+function moveLeft(){
+  player.pos.x--;
+  if(collide()) player.pos.x++;
+}
+function moveRight(){
+  player.pos.x++;
+  if(collide()) player.pos.x--;
+}
+
+/* create movers bound to buttons */
+const leftMover = makeHoldMover(moveLeft);
+const rightMover = makeHoldMover(moveRight);
+
+/* unified pointer handlers to support touch/mouse/pencil */
+function addPointerHold(element, handlers){
+  // handlers: {start, end}
+  element.addEventListener('pointerdown', function(e){
+    e.preventDefault();
+    element.setPointerCapture(e.pointerId);
+    handlers.start.call(element, e);
+  });
+  element.addEventListener('pointerup', function(e){
+    e.preventDefault();
+    element.releasePointerCapture(e.pointerId);
+    if(handlers.end) handlers.end.call(element, e);
+  });
+  element.addEventListener('pointercancel', function(e){
+    e.preventDefault();
+    if(handlers.end) handlers.end.call(element, e);
+  });
+  // also end if pointer leaves element (keeps behavior natural)
+  element.addEventListener('pointerleave', function(e){
+    if(e.buttons === 0){ // no button pressed
+      if(handlers.end) handlers.end.call(element, e);
+    }
+  });
+}
+
+/* left / right continuous */
+addPointerHold(btnLeft, {
+  start: function(){ leftMover.start.call(this); },
+  end: function(){ leftMover.stop.call(this); }
+});
+addPointerHold(btnRight, {
+  start: function(){ rightMover.start.call(this); },
+  end: function(){ rightMover.stop.call(this); }
+});
+
+/* rotate: single action on pointerdown */
+addPointerHold(btnRotate, {
+  start: function(){ playerRotate(); setActive(this,true); },
+  end: function(){ setActive(this,false); }
+});
+
+/* hard drop: single action on pointerdown */
+addPointerHold(btnDrop, {
+  start: function(){ hardDrop(); setActive(this,true); },
+  end: function(){ setActive(this,false); }
+});
+
+/* hold button */
+addPointerHold(btnHold, {
+  start: function(){ hold(); setActive(this,true); },
+  end: function(){ setActive(this,false); }
+});
+
+/* also allow clicking with mouse (pointer events above cover that), and keyboard focus */
+bnLeft.addEventListener('click', moveLeft);
+bnRight.addEventListener('click', moveRight);
+bnRotate.addEventListener('click', playerRotate);
+bnDrop.addEventListener('click', hardDrop);
+bnHold.addEventListener('click', hold);
+
+/* Prevent accidental scrolling when touching controls and canvas */
+['touchstart','touchmove','touchend','touchcancel'].forEach(ev=>{
+  document.addEventListener(ev, function(evt){
+    // If the target is within the controls or canvas, prevent default to avoid scroll/zoom gestures
+    if(evt.target.closest('.controls') || evt.target.closest('#game')) evt.preventDefault();
+  }, {passive:false});
+});
+
+/* Initialize */
+reset();
+update();
+</script>
+</body>
+</html>
