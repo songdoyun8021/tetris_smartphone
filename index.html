@@ -217,12 +217,12 @@ function drawMatrix(matrix,offset,context){
 }
 
 function collide(){
- for(let y=0;y<player.matrix.length;y++){
-  for(let x=0;x<player.matrix[y].length;x++){
-   if(player.matrix[y][x]){
+ for(let y=0;y<player.matrix.length;y++){ 
+  for(let x=0;x<player.matrix[y].length;x++){ 
+   if(player.matrix[y][x]){ 
     const ay=y+player.pos.y;
     const ax=x+player.pos.x;
-    if(ay<0||ay>=ROWS||ax<0||ax<COLS||arena[ay][ax]){
+    if(ay<0||ay>=ROWS||ax<0||ax>=COLS||arena[ay][ax]){
       return true;
     }
    }
@@ -247,7 +247,7 @@ function playerRotate(){
  const prevX=player.pos.x;
  player.matrix=rotate(player.matrix);
  let offset=1;
- while(collide()){
+ while(collide()){ 
   player.pos.x+=offset;
   offset=-(offset+(offset>0?1:-1));
   if(offset>player.matrix[0].length){
@@ -261,7 +261,7 @@ function playerRotate(){
 function sweep(){
  let lines=0;
  outer:for(let y=ROWS-1;y>=0;y--){
-  for(let x=0;x<COLS;x++){
+  for(let x=0;x<COLS;x++){ 
    if(arena[y][x]===0) continue outer;
   }
   arena.splice(y,1);
@@ -346,7 +346,7 @@ function update(t=0){
 /* ===== 키보드 입력 (기존) ===== */
 document.addEventListener('keydown',e=>{
  if(e.key==='ArrowLeft'){player.pos.x--; if(collide()) player.pos.x++;}
- if(e.key==='ArrowRight'){player.pos.x++; if(collide()) player.pos.x--;}
+ if(e.key==='ArrowRight'){player.pos.x++; if(collide()) player.pos.x--;} 
  if(e.key==='ArrowDown') drop();
  if(e.key==='ArrowUp') playerRotate();
  if(e.code==='Space'){hardDrop();}
@@ -456,11 +456,11 @@ addPointerHold(btnHold, {
 });
 
 /* also allow clicking with mouse (pointer events above cover that), and keyboard focus */
-bnLeft.addEventListener('click', moveLeft);
-bnRight.addEventListener('click', moveRight);
-bnRotate.addEventListener('click', playerRotate);
-bnDrop.addEventListener('click', hardDrop);
-bnHold.addEventListener('click', hold);
+btnLeft.addEventListener('click', moveLeft);
+btnRight.addEventListener('click', moveRight);
+btnRotate.addEventListener('click', playerRotate);
+btnDrop.addEventListener('click', hardDrop);
+btnHold.addEventListener('click', hold);
 
 /* Prevent accidental scrolling when touching controls and canvas */
 ['touchstart','touchmove','touchend','touchcancel'].forEach(ev=>{
